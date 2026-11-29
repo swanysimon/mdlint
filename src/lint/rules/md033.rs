@@ -23,12 +23,11 @@ impl Rule for MD033 {
         let allowed_elements: Vec<String> = config
             .and_then(|c| c.get("allowed_elements"))
             .and_then(|v| v.as_array())
-            .map(|arr| {
+            .map_or_default(|arr| {
                 arr.iter()
                     .filter_map(|v| v.as_str().map(str::to_lowercase))
                     .collect()
-            })
-            .unwrap_or_default();
+            });
 
         let mut violations = Vec::new();
 

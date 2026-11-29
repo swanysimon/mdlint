@@ -1,4 +1,5 @@
 use crate::lint::rule::Rule;
+use crate::lint::rules::list_item_indent;
 use crate::markdown::MarkdownParser;
 use crate::types::Violation;
 use pulldown_cmark::{Event, Tag, TagEnd};
@@ -45,15 +46,9 @@ impl Rule for MD007 {
                     let Some(depth) = unordered_depth(&containers) else {
                         continue;
                     };
-                    let (line_number, column) = parser.offset_to_position(range.start);
-                    let Some(line) = parser.get_line(line_number) else {
+                    let Some((line_number, indent)) = list_item_indent(parser, &range) else {
                         continue;
                     };
-                    // The item's range can open with indent beyond its
-                    // parent's content column.
-                    let start = (column - 1).min(line.len());
-                    let marker = start + line[start..].len() - line[start..].trim_start().len();
-                    let indent = marker_indent(&line[..marker]);
                     let expected_indent = depth * indent_size;
                     if indent != expected_indent {
                         violations.push(Violation {
@@ -104,16 +99,6 @@ fn unordered_depth(containers: &[Container]) -> Option<usize> {
         }
     }
     depth.checked_sub(1)
-}
-
-/// Width of the indent before a list marker, given the text before it on its
-/// line: what is left once any blockquote markers are removed.
-fn marker_indent(before_marker: &str) -> usize {
-    let mut rest = before_marker;
-    while let Some(after) = rest.trim_start().strip_prefix('>') {
-        rest = after.strip_prefix(' ').unwrap_or(after);
-    }
-    rest.len()
 }
 
 #[cfg(test)]

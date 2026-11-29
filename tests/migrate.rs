@@ -4,13 +4,7 @@ use std::process::{Command, Stdio};
 use tempfile::TempDir;
 
 fn mdlint_bin() -> PathBuf {
-    let mut p = std::env::current_exe().unwrap();
-    p.pop();
-    if p.ends_with("deps") {
-        p.pop();
-    }
-    p.push("mdlint");
-    p
+    PathBuf::from(env!("CARGO_BIN_EXE_mdlint"))
 }
 
 fn fixture(name: &str) -> PathBuf {

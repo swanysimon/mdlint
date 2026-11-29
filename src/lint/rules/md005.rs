@@ -1,8 +1,9 @@
 use crate::lint::rule::Rule;
+use crate::lint::rules::list_item_indent;
 use crate::markdown::MarkdownParser;
 use crate::types::Violation;
+use pulldown_cmark::{Event, Tag, TagEnd};
 use serde_json::Value;
-use std::collections::HashMap;
 
 pub struct MD005;
 
@@ -21,64 +22,41 @@ impl Rule for MD005 {
 
     fn check(&self, parser: &MarkdownParser, _config: Option<&Value>) -> Vec<Violation> {
         let mut violations = Vec::new();
-        let mut level_indents: HashMap<usize, usize> = HashMap::new();
-        let mut prev_indent = 0;
-        let mut current_level = 0;
+        // Indent expected of the items of each open list, set by its first
+        // item.  Siblings of one list are compared only with each other: what
+        // indent is right depends on the parent's content column, so an
+        // unrelated list elsewhere in the document says nothing about this one.
+        let mut expected: Vec<Option<usize>> = Vec::new();
 
-        for (line_num, line) in parser.lines().iter().enumerate() {
-            let line_number = line_num + 1;
-
-            // Check if this is a list item
-            let is_list_item = line.trim_start().starts_with("* ")
-                || line.trim_start().starts_with("+ ")
-                || line.trim_start().starts_with("- ")
-                || line
-                    .trim_start()
-                    .chars()
-                    .next()
-                    .is_some_and(|c| c.is_ascii_digit());
-
-            if !is_list_item {
-                continue;
-            }
-
-            // Calculate indentation
-            let indent = line.len() - line.trim_start().len();
-
-            // Determine list level based on indentation
-            // Only consider it a new level if indented by at least 2 spaces more
-            if indent >= prev_indent + 2 {
-                current_level += 1;
-            } else if indent < prev_indent {
-                // Find the level for this indentation
-                current_level = level_indents
-                    .iter()
-                    .filter(|(_, i)| **i == indent)
-                    .map(|(l, _)| *l)
-                    .next()
-                    .unwrap_or(0);
-            }
-            // If indent is between prev_indent and prev_indent + 2, stay at same level
-
-            // Check if this level has a recorded indentation
-            if let Some(&expected_indent) = level_indents.get(&current_level) {
-                if indent != expected_indent {
-                    violations.push(Violation {
-                        line: line_number,
-                        column: Some(1),
-                        rule: self.name().to_owned(),
-                        message: format!(
-                            "List item indentation mismatch: expected {expected_indent} spaces, found {indent}"
-                        ),
-                        fix: None,
-                    });
+        for (event, range) in parser.parse_with_offsets() {
+            match event {
+                Event::Start(Tag::List(_)) => expected.push(None),
+                Event::End(TagEnd::List(_)) => {
+                    expected.pop();
                 }
-            } else {
-                // Record this level's indentation
-                level_indents.insert(current_level, indent);
+                Event::Start(Tag::Item) => {
+                    let Some((line_number, indent)) = list_item_indent(parser, &range) else {
+                        continue;
+                    };
+                    match expected.last_mut() {
+                        Some(Some(expected_indent)) if indent != *expected_indent => {
+                            let expected_indent = *expected_indent;
+                            violations.push(Violation {
+                                line: line_number,
+                                column: Some(1),
+                                rule: self.name().to_owned(),
+                                message: format!(
+                                    "List item indentation mismatch: expected {expected_indent} spaces, found {indent}"
+                                ),
+                                fix: None,
+                            });
+                        }
+                        Some(slot @ None) => *slot = Some(indent),
+                        _ => {}
+                    }
+                }
+                _ => {}
             }
-
-            prev_indent = indent;
         }
 
         violations
@@ -123,6 +101,40 @@ mod tests {
         assert_eq!(
             rendered(&violations),
             ["test.md:2:1: MD005 List item indentation mismatch: expected 0 spaces, found 1"]
+        );
+    }
+
+    /// The indent an item should have comes from its own parent, so a nested
+    /// list elsewhere in the document must not set the expectation.
+    #[test]
+    fn test_nested_lists_are_independent() {
+        let content = indoc! {"
+            1. Item
+               - nested
+
+            - Parent:
+              1. one
+              2. two"};
+        let parser = MarkdownParser::new(content);
+        let rule = MD005;
+        let violations = rule.check(&parser, None);
+
+        assert_eq!(rendered(&violations), Vec::<String>::new());
+    }
+
+    #[test]
+    fn test_inconsistent_nested_siblings() {
+        let content = indoc! {"
+            - Item
+              - one
+               - two"};
+        let parser = MarkdownParser::new(content);
+        let rule = MD005;
+        let violations = rule.check(&parser, None);
+
+        assert_eq!(
+            rendered(&violations),
+            ["test.md:3:1: MD005 List item indentation mismatch: expected 2 spaces, found 3"]
         );
     }
 
