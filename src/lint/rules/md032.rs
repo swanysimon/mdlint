@@ -144,7 +144,13 @@ impl Rule for MD032 {
                 });
             } else if in_list
                 && parser.is_blank_line(line_num + 1)
-                && !list_continues_after_blank(parser, lines, line_num, current_marker)
+                && !list_continues_after_blank(
+                    parser,
+                    lines,
+                    line_num,
+                    current_marker,
+                    content_column(lines[last_list_line]),
+                )
             {
                 in_list = false;
                 current_marker = None;
@@ -160,23 +166,56 @@ impl Rule for MD032 {
 }
 
 /// After a blank line inside a list, reports whether the same list resumes.
-/// The first marker found decides it: a matching marker continues the list, a
-/// different one starts a new list. Any other non-blank content ends the list.
-/// Comment and front-matter lines count as blank and don't end the lookahead.
+/// A line indented to `content_col`, the content column of the open item,
+/// continues it: that is a second block inside the item, and a sub-list after
+/// that block is still nested. Indentation short of that column is not item
+/// content, so the list ended at the blank line. Otherwise the first marker
+/// found decides it: a matching marker continues the list, a different one
+/// starts a new list. Any other non-blank content ends the list. Comment and
+/// front-matter lines count as blank and don't end the lookahead.
 fn list_continues_after_blank(
     parser: &MarkdownParser,
     lines: &[&str],
     line_num: usize,
     current_marker: Option<ListMarker>,
+    content_col: usize,
 ) -> bool {
     for (offset, future_line) in lines.iter().enumerate().skip(line_num + 1) {
+        let inside_item = indent_width(future_line) >= content_col;
         if let Some(future_marker) = get_list_marker(future_line.trim_start()) {
-            return Some(future_marker) == current_marker;
+            return Some(future_marker) == current_marker || inside_item;
         } else if !parser.is_blank_line(offset + 1) {
-            return false;
+            return inside_item;
         }
     }
     false
+}
+
+/// Width of the whitespace a line opens with.
+fn indent_width(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
+/// Column at which the content of the list item on `line` begins: its indent,
+/// its marker, and the spaces after the marker. A line that holds no list
+/// marker has no content column beyond its own indent.
+fn content_column(line: &str) -> usize {
+    let indent = indent_width(line);
+    let trimmed = &line[indent..];
+    let marker_end = match get_list_marker(trimmed) {
+        Some(ListMarker::Ordered) => {
+            // Also covers the escaped `\6.` form `get_list_marker` accepts.
+            let check = trimmed.strip_prefix('\\').unwrap_or(trimmed);
+            match check.find(". ") {
+                Some(dot) => trimmed.len() - check.len() + dot + 1,
+                None => return indent,
+            }
+        }
+        Some(_) => 1,
+        None => return indent,
+    };
+    let after_marker = &trimmed[marker_end..];
+    indent + marker_end + (after_marker.len() - after_marker.trim_start().len())
 }
 
 /// Returns true if the line starts with `1.` or `1)` (the only ordered marker
@@ -219,6 +258,46 @@ mod tests {
     use super::*;
     use crate::lint::rules::rendered;
     use indoc::indoc;
+
+    /// A blank line followed by an indented block keeps the list open, so a
+    /// sub-list after that block is nested and needs no blank line of its own
+    /// -- which is what `mdlint format` emits.
+    #[test]
+    fn test_sublist_after_a_second_block_in_an_item() {
+        let content = indoc! {"
+            - Item
+
+              Lead text:
+              - a
+
+            Text after"};
+        let parser = MarkdownParser::new(content);
+        let rule = MD032;
+        let violations = rule.check(&parser, None);
+
+        assert_eq!(rendered(&violations), Vec::<String>::new());
+    }
+
+    /// Indentation short of the item's content column is not item content, so
+    /// the list ended at the blank line and the list after it still needs one.
+    #[test]
+    fn test_under_indented_block_ends_the_list() {
+        let content = indoc! {"
+            # H
+
+            1. y
+
+              text here
+            - e"};
+        let parser = MarkdownParser::new(content);
+        let rule = MD032;
+        let violations = rule.check(&parser, None);
+
+        assert_eq!(
+            rendered(&violations),
+            ["test.md:6:1: MD032 List should be surrounded by blank lines (missing before)"]
+        );
+    }
 
     #[test]
     fn test_properly_surrounded() {

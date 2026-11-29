@@ -8,13 +8,7 @@ use std::process::{Command, Stdio};
 use tempfile::TempDir;
 
 fn mdlint_bin() -> PathBuf {
-    let mut path = std::env::current_exe().unwrap();
-    path.pop(); // remove test binary name
-    if path.ends_with("deps") {
-        path.pop();
-    }
-    path.push("mdlint");
-    path
+    PathBuf::from(env!("CARGO_BIN_EXE_mdlint"))
 }
 
 /// Run `mdlint check --no-fix` from `dir` and return the exit code.

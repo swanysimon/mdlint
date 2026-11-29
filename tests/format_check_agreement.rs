@@ -17,7 +17,12 @@ fn formatter_owned_rules() -> HashSet<String> {
         .filter(|rule| rule.fixable())
         .map(|rule| rule.name().to_owned())
         .collect();
-    rules.extend(["MD003", "MD007", "MD028", "MD032", "MD048", "MD054"].map(str::to_owned));
+    rules.extend(
+        [
+            "MD003", "MD005", "MD007", "MD028", "MD032", "MD048", "MD054",
+        ]
+        .map(str::to_owned),
+    );
     rules
 }
 
@@ -96,6 +101,31 @@ proptest! {
             formatter::format(&input),
             "check --fix moved the document away from format's output.\nInput: {:?}\nFixed: {:?}",
             input, fixed
+        );
+    }
+}
+
+/// Documents from issue #115, where `format`'s output failed `check`: a
+/// sub-list after a second block in a list item (MD032), and nested lists
+/// whose indentation differs because their parents' markers do (MD005).
+#[test]
+fn check_accepts_formatted_nested_lists() {
+    let owned = formatter_owned_rules();
+    for input in [
+        "# Title\n\n- Item\n\n  Lead text:\n\n  - a\n",
+        "# Title\n\n1. Item\n\n   Lead text:\n\n   - a\n",
+        "# Title\n\n1. Item\n   - nested\n\n- Parent:\n  1. one\n  2. two\n",
+    ] {
+        let formatted = formatter::format(input);
+        let violations: Vec<_> = engine()
+            .lint_content(&formatted)
+            .unwrap()
+            .into_iter()
+            .filter(|v| owned.contains(&v.rule))
+            .collect();
+        assert!(
+            violations.is_empty(),
+            "check flags format's output.\nInput: {input:?}\nFormatted: {formatted:?}\n{violations:?}"
         );
     }
 }

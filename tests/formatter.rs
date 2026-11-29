@@ -52,14 +52,7 @@ fn assert_formats_at_width(input: &str, expected: &str, width: usize) {
 }
 
 fn mdlint_bin() -> std::path::PathBuf {
-    // Use the debug build so tests don't need a release build.
-    let mut p = std::env::current_exe().unwrap();
-    p.pop(); // remove test binary name
-    if p.ends_with("deps") {
-        p.pop();
-    }
-    p.push("mdlint");
-    p
+    std::path::PathBuf::from(env!("CARGO_BIN_EXE_mdlint"))
 }
 
 // ── canonicalization ─────────────────────────────────────────────────────────

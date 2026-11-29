@@ -156,6 +156,33 @@ fn front_matter_title_pattern(config: Option<&Value>) -> Result<Option<Regex>, S
         .map_err(|e| format!("front_matter_title is not a valid regular expression: {e}"))
 }
 
+/// The line a list item starts on and the width of the indent before its
+/// marker, for the `Item` event with `range`.  `None` when the item's line is
+/// outside the document.
+///
+/// Blockquote markers are not indentation: `> - x` is an item at indent 0.
+pub(crate) fn list_item_indent(
+    parser: &MarkdownParser,
+    range: &std::ops::Range<usize>,
+) -> Option<(usize, usize)> {
+    let (line_number, column) = parser.offset_to_position(range.start);
+    let line = parser.get_line(line_number)?;
+    // The item's range can open with indent beyond its parent's content column.
+    let start = (column - 1).min(line.len());
+    let marker = start + line[start..].len() - line[start..].trim_start().len();
+    Some((line_number, marker_indent(&line[..marker])))
+}
+
+/// Width of the indent before a list marker, given the text before it on its
+/// line: what is left once any blockquote markers are removed.
+fn marker_indent(before_marker: &str) -> usize {
+    let mut rest = before_marker;
+    while let Some(after) = rest.trim_start().strip_prefix('>') {
+        rest = after.strip_prefix(' ').unwrap_or(after);
+    }
+    rest.len()
+}
+
 /// Create a registry with all built-in rules
 #[must_use]
 pub fn create_default_registry() -> RuleRegistry {
