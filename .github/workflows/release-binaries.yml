@@ -31,7 +31,7 @@ jobs:
         include:
           # Linux x86_64
           - os: ubuntu-latest
-            container: quay.io/pypa/manylinux_2_28_x86_64@sha256:55a36963bc0504cdf004011001c1072306402f0b8b83be5a5eba7068f93eec53
+            container: quay.io/pypa/manylinux_2_28_x86_64@sha256:7b5703aadd717d6713068e4b088f2112377b303ca887904d560361a1d1e753ad
             target: x86_64-unknown-linux-gnu
             artifact_name: mdlint
             asset_name: mdlint-linux-x86_64
@@ -46,7 +46,7 @@ jobs:
 
           # Linux aarch64
           - os: ubuntu-24.04-arm
-            container: quay.io/pypa/manylinux_2_28_aarch64@sha256:126d9eea9d6b1717f3e17b2b3ac51da04ef159a5f935dac36fe92d621dc8f246
+            container: quay.io/pypa/manylinux_2_28_aarch64@sha256:ad6bdfde3385d3777b359fa9a6e54a952336271dd0a96f428b62e09c9aaf853b
             target: aarch64-unknown-linux-gnu
             artifact_name: mdlint
             asset_name: mdlint-linux-aarch64
